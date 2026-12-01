@@ -65,6 +65,10 @@ button.go:hover{background:#a50d26}
 .codebox .row2{display:flex;gap:8px}
 .codebox input{background:#0f3322;border-color:#2e6a4b;color:#fff}
 .codebox button{color:#fff;border-color:#2e6a4b}
+.facitbox{margin-top:36px;padding-top:28px;border-top:1.5px solid var(--line)}
+.flist{list-style:none;padding:0;margin:24px auto 0;max-width:420px;display:grid;gap:8px;text-align:left}
+.flist li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;background:var(--paper);color:var(--paperInk);border-radius:12px;padding:12px 16px}
+.flist b{font-size:17px}.flist span{color:#5a6b61;font-size:14px}.flist em{font:400 21px/1.1 "DM Serif Display",Georgia,serif;color:var(--red);font-style:normal}
 @media(max-width:600px){.top .in{grid-template-columns:1fr}.tagsvg{width:170px}.names{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.flip{transition:none}}
 </style>
@@ -121,6 +125,11 @@ button.go:hover{background:#a50d26}
     <p class="hint">Hvert link viser kun den person, der åbner det, hvem de skal drille. Kopiér beskeden og send den til personen – og åbn ikke de andres links, så holder du dig selv i mørke.</p>
     <ul class="list" id="list"></ul>
     <p class="note">Hvis et link ikke åbner, kan personen i stedet indsætte koden nederst på siden. Trækker du lod igen, bliver alle gamle links ugyldige for jer – send så de nye.</p>
+    <div class="facitbox">
+      <h2>3. Gem facitlisten</h2>
+      <p class="hint">Ét link med hele listen over hvem der har hvem. Den er skjult bag en knap, når linket åbnes. Gem det (fx send det til dig selv) og åbn det først efter jul.</p>
+      <div class="actions"><button type="button" id="copyFacit">Kopiér facit-link</button></div>
+    </div>
   </div></section>
 </div>
 
@@ -135,6 +144,15 @@ button.go:hover{background:#a50d26}
       </div>
     </button>
     <p>Du kan altid åbne dit link igen, hvis du glemmer det.</p>
+  </div>
+</div>
+
+<div id="facit" class="reveal hide">
+  <div>
+    <h1 id="ft">Facitliste</h1>
+    <p>Her står hvem der var drillenisse for hvem. Kun til efter jul!</p>
+    <div class="actions" style="justify-content:center;margin-top:22px"><button class="go" id="showFacit" type="button">Vis facit</button></div>
+    <ul class="flist hide" id="flist"></ul>
   </div>
 </div>
 
@@ -173,6 +191,22 @@ function decode(code){
   const plain=d.map((b,i)=>b^key[i%6]^((i*37+11)&255));
   const parts=dec.decode(plain).split('\u0001');
   return parts.length===3&&parts[1]?{giver:parts[0],receiver:parts[1],title:parts[2]}:null;
+}
+
+// ---- facitliste: alle par samlet i ét link ----
+const scr=(data,key)=>data.map((b,i)=>b^key[i%6]^((i*37+11)&255));
+function encodeFacit(title,pairs){
+  const data=enc.encode([title,...pairs.map(p=>p.join('\u0001'))].join('\u0002'));
+  const key=crypto.getRandomValues(new Uint8Array(6));
+  return 'df-'+hex(key)+hex(scr(data,key));
+}
+function decodeFacit(code){
+  code=(code||'').trim().replace(/^.*#/,'');
+  if(!/^df-[0-9a-f]{14,}$/i.test(code))return null;
+  const raw=unhex(code.slice(3));
+  const parts=dec.decode(scr(raw.slice(6),raw.slice(0,6))).split('\u0002');
+  const pairs=parts.slice(1).map(p=>p.split('\u0001')).filter(p=>p.length===2);
+  return pairs.length?{title:parts[0],pairs}:null;
 }
 
 // ---- lodtrækning: alle får en anden end sig selv ----
@@ -220,6 +254,14 @@ function render(links){
     $('list').appendChild(li);
   });
   $('out').classList.remove('hide');
+  const pairs=links.map(l=>decode(l.code)).filter(Boolean).map(d=>[d.giver,d.receiver]);
+  $('copyFacit').onclick=async()=>{
+    const fcode=encodeFacit($('title').value.trim()||'Drillenisser',pairs);
+    const txt=(($('base').value.trim()||'').replace(/#.*$/,''))+'#'+fcode;
+    const b=$('copyFacit');
+    try{await navigator.clipboard.writeText(txt);b.textContent='Kopieret ✓';setTimeout(()=>b.textContent='Kopiér facit-link',1600)}
+    catch(e){$('msg').textContent='Kunne ikke kopiere automatisk – marker og kopiér: '+txt}
+  };
 }
 $('draw').onclick=()=>{
   const n=names();$('msg').textContent='';
@@ -234,9 +276,27 @@ $('draw').onclick=()=>{
 const old=store.get('dn-links');if(old&&old.length)render(old);
 
 // ---- modtager ----
+function showFacit(code){
+  const f=decodeFacit(code);
+  if(!f)return false;
+  ['setup','view','enter'].forEach(i=>$(i).classList.add('hide'));
+  $('facit').classList.remove('hide');
+  $('ft').textContent='Facit: '+(f.title||'Drillenisser');
+  $('flist').innerHTML='';
+  f.pairs.forEach(([g,r])=>{
+    const li=document.createElement('li');
+    li.innerHTML='<b></b><span>er drillenisse for</span><em></em>';
+    li.querySelector('b').textContent=g;li.querySelector('em').textContent=r;
+    $('flist').appendChild(li);
+  });
+  $('flist').classList.add('hide');$('showFacit').classList.remove('hide');
+  return true;
+}
+$('showFacit').onclick=()=>{$('flist').classList.remove('hide');$('showFacit').classList.add('hide')};
 function show(code){
+  if(/df-/.test(code||'')&&showFacit(code))return;
   const r=decode(code);
-  $('setup').classList.add('hide');
+  $('setup').classList.add('hide');$('facit').classList.add('hide');
   if(!r){$('enter').classList.remove('hide');$('view').classList.add('hide');if(code)$('bad').textContent='Den kode virker ikke. Tjek at du har kopieret det hele.';return}
   $('enter').classList.add('hide');$('view').classList.remove('hide');
   $('vt').textContent=r.title||'Drillenisser';
@@ -250,8 +310,8 @@ $('code').addEventListener('keydown',e=>{if(e.key==='Enter')show($('code').value
 $('toSetup').onclick=e=>{e.preventDefault();history.replaceState(null,'',location.pathname+location.search);route()};
 function route(){
   const h=location.hash.slice(1);
-  if(h.startsWith('dn-'))show(h);
-  else{$('setup').classList.remove('hide');$('view').classList.add('hide');$('enter').classList.add('hide')}
+  if(h.startsWith('dn-')||h.startsWith('df-'))show(h);
+  else{$('setup').classList.remove('hide');['view','enter','facit'].forEach(i=>$(i).classList.add('hide'))}
 }
 addEventListener('hashchange',route);route();
 
